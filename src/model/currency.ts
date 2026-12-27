@@ -33,6 +33,21 @@ export function currencySymbol(currency: CurrencyCode): string {
   return currency === 'USD' ? '$' : '\u20AC';
 }
 
+export function formatEditableMoney(
+  amountEur: number,
+  currency: CurrencyCode,
+  usdPerEur: number,
+): string {
+  const value = eurToDisplay(amountEur, currency, usdPerEur);
+  if (!Number.isFinite(value)) return '0';
+  const roundedCents = Math.round((value + (value >= 0 ? 1e-12 : -1e-12)) * 100) / 100;
+  const normalized = Object.is(roundedCents, -0) || Math.abs(roundedCents) < 1e-9 ? 0 : roundedCents;
+  if (Math.abs(normalized - Math.round(normalized)) < 1e-9) {
+    return String(Math.round(normalized));
+  }
+  return normalized.toFixed(2);
+}
+
 export function formatMoney(
   amountEur: number,
   currency: CurrencyCode,
@@ -42,16 +57,17 @@ export function formatMoney(
   const value = eurToDisplay(amountEur, currency, usdPerEur);
   const abs = Math.abs(value);
   const decimals = options?.decimals ?? 0;
-  const sign = value < -0.5 ? '-' : options?.signed && value > 0.5 ? '+' : '';
   const symbol = currencySymbol(currency);
 
   if (options?.compact) {
     if (abs >= 1_000_000) {
+      const sign = value < 0 ? '-' : options?.signed && value > 0 ? '+' : '';
       return `${sign}${symbol}${(abs / 1_000_000).toFixed(1)}M`;
     }
     if (abs >= 1_000) {
       const k = abs / 1_000;
       const fixed = k >= 100 ? k.toFixed(0) : k.toFixed(1).replace(/\.0$/, '');
+      const sign = value < 0 ? '-' : options?.signed && value > 0 ? '+' : '';
       return `${sign}${symbol}${fixed}k`;
     }
   }
@@ -60,6 +76,8 @@ export function formatMoney(
     minimumFractionDigits: decimals,
     maximumFractionDigits: decimals,
   }).format(abs);
+  const isZero = Number(formatted.replace(/,/g, '')) === 0;
+  const sign = isZero ? '' : value < 0 ? '-' : options?.signed && value > 0 ? '+' : '';
   return `${sign}${symbol}${formatted}`;
 }
 

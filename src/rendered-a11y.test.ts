@@ -257,3 +257,44 @@ test('rendered HTML, metadata, and README use neutral college cost planner copy 
   assert.ok(readme.includes('MIT License'));
   assert.ok(readme.includes('/ws100-tools/degree-ledger/'));
 });
+
+test('rendered controls use step="any" for money and FX inputs and display precise cents', async () => {
+  const state = createDefaultState();
+  state.degrees[0]!.tuition = 2400.5;
+  const html = await renderApp(state);
+
+  assert.ok(/<input[^>]*id="fx-rate-input"[^>]*step="any"/.test(html));
+  assert.ok(/<input[^>]*id="deg-deg-public-bsc-tuition"[^>]*step="any"[^>]*value="2400\.50"/.test(html));
+  assert.ok(/<input[^>]*id="asm-alt-salary"[^>]*step="any"/.test(html));
+});
+
+test('blank degree names fall back consistently to Option 1 across KPI, table, chart, and inspector', async () => {
+  const state = createDefaultState();
+  state.degrees[0]!.name = '   ';
+  const html = await renderApp(state);
+
+  assert.ok(html.includes('<strong>Option 1</strong>'));
+  assert.ok(html.includes('<span class="cost-row-name">Option 1</span>'));
+  assert.ok(html.includes('<title id="cost-svg-title-deg-public-bsc">Option 1 funding breakdown</title>'));
+  assert.ok(html.includes('Option 1: Year 10'));
+  assert.ok(html.includes('aria-hidden="true"></span>Option 1</span>'));
+});
+
+test('unsustained ahead scenario labels sustained break-even clearly and reports dip year', async () => {
+  const state = createDefaultState();
+  state.degrees = [
+    {
+      ...state.degrees[0]!,
+      grants: 35000,
+      loanBorrowing: 0,
+      startingSalary: 22500,
+    },
+  ];
+  const html = await renderApp(state);
+
+  assert.ok(html.includes('Break-Even (Sust.)*'));
+  assert.ok(html.includes('Sustained break-even'));
+  assert.ok(html.includes('No option sustains a lead through Yr 30'));
+  assert.ok(/Dips Yr \d+/.test(html));
+  assert.ok(/Not sustained \(dips Yr \d+\)/.test(html));
+});

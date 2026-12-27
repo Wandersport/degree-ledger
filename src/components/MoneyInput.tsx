@@ -1,6 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
+import type { KeyboardEvent } from 'react';
 import type { CurrencyCode } from '../model/types.ts';
-import { currencySymbol, displayToEur, eurToDisplay } from '../model/currency.ts';
+import {
+  currencySymbol,
+  displayToEur,
+  formatEditableMoney,
+} from '../model/currency.ts';
 
 interface MoneyInputProps {
   id: string;
@@ -23,18 +28,41 @@ export function MoneyInput({
   step = 100,
   onChangeEur,
 }: MoneyInputProps) {
-  const displayValue = Math.round(eurToDisplay(valueEur, currency, exchangeRate));
-  const [draft, setDraft] = useState(String(displayValue));
+  const formattedDisplay = formatEditableMoney(valueEur, currency, exchangeRate);
+  const [draft, setDraft] = useState(formattedDisplay);
   const [focused, setFocused] = useState(false);
   const dirtyRef = useRef(false);
+  const stepBaseEurRef = useRef<number | null>(null);
 
   useEffect(() => {
     if (!focused) {
-      setDraft(String(Math.round(eurToDisplay(valueEur, currency, exchangeRate))));
+      setDraft(formatEditableMoney(valueEur, currency, exchangeRate));
     }
   }, [valueEur, currency, exchangeRate, focused]);
 
   const symbol = currencySymbol(currency);
+
+  const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+    event.preventDefault();
+    const delta = event.key === 'ArrowUp' ? step : -step;
+    const minEur = displayToEur(min, currency, exchangeRate);
+    let baseEur: number;
+    if (stepBaseEurRef.current !== null) {
+      baseEur = stepBaseEurRef.current;
+    } else if (draft.trim() !== '' && Number.isFinite(Number(draft))) {
+      const parsed = Number(draft);
+      baseEur = parsed < min ? minEur : displayToEur(parsed, currency, exchangeRate);
+    } else {
+      baseEur = valueEur;
+    }
+    const rawNextEur = baseEur + displayToEur(delta, currency, exchangeRate);
+    const nextEur = rawNextEur <= minEur + 1e-9 ? minEur : rawNextEur;
+    dirtyRef.current = true;
+    stepBaseEurRef.current = nextEur;
+    setDraft(formatEditableMoney(nextEur, currency, exchangeRate));
+    onChangeEur(nextEur);
+  };
 
   return (
     <div className="field">
@@ -46,16 +74,19 @@ export function MoneyInput({
         type="number"
         inputMode="decimal"
         min={min}
-        step={step}
-        value={focused ? draft : String(displayValue)}
+        step="any"
+        value={focused ? draft : formattedDisplay}
         onFocus={() => {
           setFocused(true);
           dirtyRef.current = false;
-          setDraft(String(displayValue));
+          stepBaseEurRef.current = valueEur;
+          setDraft(formattedDisplay);
         }}
+        onKeyDown={handleKeyDown}
         onChange={(event) => {
           const text = event.target.value;
           dirtyRef.current = true;
+          stepBaseEurRef.current = null;
           setDraft(text);
           if (text.trim() === '') return;
           const parsed = Number(text);
@@ -65,15 +96,24 @@ export function MoneyInput({
         }}
         onBlur={(event) => {
           setFocused(false);
-          if (!dirtyRef.current) return;
+          const hadStepped = stepBaseEurRef.current !== null;
+          stepBaseEurRef.current = null;
+          if (!dirtyRef.current || hadStepped) {
+            dirtyRef.current = false;
+            return;
+          }
           dirtyRef.current = false;
           const text = event.currentTarget.value;
           const parsed = Number(text);
-          if (text.trim() === '' || !Number.isFinite(parsed) || parsed < min) {
-            onChangeEur(displayToEur(min, currency, exchangeRate));
-          } else {
-            onChangeEur(displayToEur(parsed, currency, exchangeRate));
+          if (text.trim() === '' || !Number.isFinite(parsed)) {
+            setDraft(formattedDisplay);
+            return;
           }
+          if (parsed < min) {
+            onChangeEur(displayToEur(min, currency, exchangeRate));
+            return;
+          }
+          onChangeEur(displayToEur(parsed, currency, exchangeRate));
         }}
       />
     </div>

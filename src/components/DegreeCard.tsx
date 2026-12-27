@@ -1,5 +1,7 @@
 import type { CurrencyCode, DegreeOption, DegreeProjection, DisplayMode } from '../model/types.ts';
 import { formatMoney, formatPercent, formatYears } from '../model/currency.ts';
+import { displayDegreeName } from '../model/defaults.ts';
+import { getUnsustainedDipYear } from '../model/math.ts';
 import { SERIES_COLORS } from '../model/report.ts';
 import { MoneyInput } from './MoneyInput.tsx';
 import { NumberDraftInput } from './NumberDraftInput.tsx';
@@ -26,7 +28,7 @@ export function DegreeCard({
   onRemove,
 }: DegreeCardProps) {
   const { degree } = projection;
-  const safeName = degree.name.trim() || `Option ${index + 1}`;
+  const safeName = displayDegreeName(degree, index);
   const accent = SERIES_COLORS[index % SERIES_COLORS.length]!;
   const prefix = `deg-${degree.id}`;
   const unfundedYr1 = projection.annualUnfundedGapYear1;
@@ -35,6 +37,7 @@ export function DegreeCard({
   const breakEvenPostGrad = isReal
     ? projection.breakEvenRealPostGrad
     : projection.breakEvenNominalPostGrad;
+  const dipYear = getUnsustainedDipYear(projection, displayMode);
   const year10NetWorth = isReal
     ? projection.year10NetWorthReal
     : projection.year10NetWorthNominal;
@@ -61,6 +64,7 @@ export function DegreeCard({
             type="text"
             value={degree.name}
             maxLength={80}
+            placeholder={`Option ${index + 1}`}
             onChange={(event) => patch({ name: event.target.value })}
           />
           <label htmlFor={`${prefix}-note`} className="sr-only">
@@ -260,6 +264,9 @@ export function DegreeCard({
         <div className="summary-kv">
           <span className="summary-k">Break-even (post-grad, {isReal ? 'real' : 'nom.'})</span>
           <span className="summary-v">{formatYears(breakEvenPostGrad)}</span>
+          {dipYear !== null && (
+            <span className="cell-note">Not sustained (dips Yr {dipYear})</span>
+          )}
         </div>
         <div className="summary-kv">
           <span className="summary-k">Year 10 net worth ({isReal ? 'real' : 'nom.'})</span>

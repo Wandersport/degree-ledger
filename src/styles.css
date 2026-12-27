@@ -245,18 +245,19 @@ h3 {
   background: var(--bg-surface);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
-  padding: 0 10px;
-  min-height: 40px;
+  padding: 2px 10px;
+  min-height: 44px;
   font-size: 0.82rem;
   color: var(--ink-secondary);
   font-variant-numeric: tabular-nums;
 }
 
 .fx-input {
-  width: 62px;
+  width: 72px;
+  min-height: 36px;
   border: 1px solid var(--border);
   border-radius: 4px;
-  padding: 4px 6px;
+  padding: 6px 6px;
   font: inherit;
   font-weight: 600;
   color: var(--ink);
@@ -390,7 +391,10 @@ h3 {
 }
 
 .kpi-link {
-  margin-top: 4px;
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  margin-top: 2px;
   font-size: 0.8rem;
   font-weight: 600;
   color: var(--accent-1);
@@ -572,7 +576,7 @@ h3 {
 input[type='range'] {
   width: 100%;
   accent-color: var(--accent-1);
-  height: 28px;
+  height: 36px;
   margin: 0;
   cursor: pointer;
 }
@@ -682,6 +686,7 @@ input[type='range'] {
 
 .degree-name-input {
   width: 100%;
+  min-height: 38px;
   border: 1px solid transparent;
   border-bottom-color: var(--border);
   border-radius: 4px 4px 0 0;
@@ -690,7 +695,7 @@ input[type='range'] {
   font-size: 1.12rem;
   font-weight: 700;
   color: var(--ink);
-  padding: 4px 2px;
+  padding: 6px 2px;
 }
 
 .degree-name-input:hover,
@@ -701,12 +706,13 @@ input[type='range'] {
 
 .degree-note-input {
   width: 100%;
+  min-height: 36px;
   border: 1px solid transparent;
   border-bottom-color: var(--border);
   background: transparent;
   font-size: 0.8rem;
   color: var(--ink-secondary);
-  padding: 2px;
+  padding: 6px 2px;
 }
 
 .fieldset-group {
@@ -800,6 +806,51 @@ input[type='range'] {
   width: 100%;
   overflow-x: auto;
   -webkit-overflow-scrolling: touch;
+}
+
+.table-scroll-bounded {
+  max-height: 440px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.table-scroll-bounded table.ledger-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  box-shadow: inset 0 -1px 0 var(--border-strong);
+}
+
+.table-scroll-bounded table.ledger-table thead th.sticky-col {
+  z-index: 4;
+}
+
+.table-scroll-bounded table.ledger-table tfoot th,
+.table-scroll-bounded table.ledger-table tfoot td {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  box-shadow: inset 0 2px 0 var(--border-strong);
+}
+
+.table-scroll-bounded table.ledger-table tfoot th.sticky-col {
+  z-index: 3;
+}
+
+.cell-note {
+  font-size: 0.7rem;
+  font-weight: 400;
+  color: var(--ink-muted);
+  margin-top: 2px;
+  white-space: nowrap;
+}
+
+.amort-disclosure {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 10px;
 }
 
 table.ledger-table {
@@ -1113,6 +1164,30 @@ table.ledger-table tfoot td {
     min-height: 40px;
   }
 
+  .fx-input {
+    min-height: 40px;
+  }
+
+  .kpi-link {
+    min-height: 40px;
+  }
+
+  input[type='range'] {
+    height: 40px;
+  }
+
+  .degree-name-input {
+    min-height: 40px;
+  }
+
+  .degree-note-input {
+    min-height: 38px;
+  }
+
+  .table-scroll-bounded {
+    max-height: 360px;
+  }
+
   table.ledger-table .sticky-col {
     max-width: 152px;
     white-space: normal;
@@ -1216,8 +1291,18 @@ table.ledger-table tfoot td {
     grid-template-columns: 1fr !important;
   }
 
-  .table-scroll {
+  .table-scroll,
+  .table-scroll-bounded {
+    max-height: none;
     overflow: visible;
+    border: 0;
+  }
+
+  .table-scroll-bounded table.ledger-table thead th,
+  .table-scroll-bounded table.ledger-table tfoot th,
+  .table-scroll-bounded table.ledger-table tfoot td {
+    position: static;
+    box-shadow: none;
   }
 
   .sticky-col {

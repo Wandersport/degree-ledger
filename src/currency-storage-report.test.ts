@@ -8,6 +8,7 @@ import {
   currencySymbol,
   displayToEur,
   eurToDisplay,
+  formatEditableMoney,
   formatExchangeRate,
   formatMoney,
   formatPercent,
@@ -249,4 +250,49 @@ test('buildHtmlReport wraps tables in accessible scroll containers and preserves
   assert.ok(html.includes('class="num neg"'));
   assert.ok(html.includes('>$50k</text>') || html.includes('>$100k</text>'));
   assert.equal(html.includes('$53.6k'), false);
+});
+
+test('formatMoney preserves minus signs for negative fractional values without emitting negative zero', () => {
+  assert.equal(formatMoney(-0.5, 'EUR', 1), '-\u20AC1');
+  assert.equal(formatMoney(-0.5, 'USD', 1, { signed: true }), '-$1');
+  assert.equal(formatMoney(-0.4999, 'EUR', 1), '\u20AC0');
+  assert.equal(formatMoney(-0.4999, 'EUR', 1, { signed: true }), '\u20AC0');
+  assert.equal(formatMoney(-0.4, 'EUR', 1, { decimals: 2 }), '-\u20AC0.40');
+  assert.equal(formatMoney(-0.005, 'USD', 1, { decimals: 2 }), '-$0.01');
+  assert.equal(formatMoney(-0.0049, 'USD', 1, { decimals: 2 }), '$0.00');
+  assert.equal(formatMoney(0.5, 'EUR', 1, { signed: true }), '+\u20AC1');
+  assert.equal(formatMoney(0.4999, 'EUR', 1, { signed: true }), '\u20AC0');
+  assert.equal(formatMoney(-0, 'EUR', 1, { signed: true }), '\u20AC0');
+  assert.equal(formatMoney(-1000, 'EUR', 1, { compact: true }), '-\u20AC1k');
+});
+
+test('formatEditableMoney shows exact integers and precise cents without rounding drift', () => {
+  assert.equal(formatEditableMoney(2400, 'EUR', 1.08), '2400');
+  assert.equal(formatEditableMoney(2400.5, 'EUR', 1.08), '2400.50');
+  assert.equal(formatEditableMoney(0.5, 'EUR', 1.08), '0.50');
+  assert.equal(formatEditableMoney(2400, 'USD', 1.08), '2592');
+  assert.equal(formatEditableMoney(2400, 'USD', 1.083), '2599.20');
+  assert.equal(formatEditableMoney(2400.5, 'USD', 1.08), '2592.54');
+  assert.equal(formatEditableMoney(-0, 'EUR', 1.08), '0');
+  assert.equal(displayToEur(Number(formatEditableMoney(2400, 'USD', 1.083)), 'USD', 1.083), 2400);
+});
+
+test('buildJsonReport includes nominal fastest break-even IDs and applies blank degree name fallback', () => {
+  const state = createDefaultState();
+  state.displayMode = 'nominal';
+  state.degrees[0]!.name = '   ';
+  const cmp = compareDegrees(state.degrees, state.assumptions, state.sensitivity);
+  const parsed = JSON.parse(buildJsonReport(state, cmp, '2026-12-25T12:00:00.000Z'));
+
+  assert.equal(parsed.comparisonSummary.fastestBreakEvenNominalId, cmp.fastestBreakEvenNominalId);
+  assert.equal(
+    parsed.comparisonSummary.fastestBreakEvenNominalPostGradId,
+    cmp.fastestBreakEvenNominalPostGradId,
+  );
+  assert.equal(parsed.degrees[0].name, 'Option 1');
+
+  const html = buildHtmlReport(state, cmp, '2026-12-25T12:00:00.000Z');
+  assert.ok(html.includes('Option 1'));
+  assert.ok(html.includes('Break-Even (Sust.)*'));
+  assert.ok(html.includes('Sustained break-even'));
 });

@@ -1,12 +1,18 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { AppState, ChecklistCategory, DegreeOption } from './model/types.ts';
-import { clampExchangeRate, formatMoney, formatYears } from './model/currency.ts';
+import {
+  clampExchangeRate,
+  formatExchangeRate,
+  formatMoney,
+  formatYears,
+} from './model/currency.ts';
 import {
   DISCLAIMER_TEXT,
   createBlankDegree,
   createDefaultState,
+  displayDegreeName,
 } from './model/defaults.ts';
-import { compareDegrees } from './model/math.ts';
+import { compareDegrees, getUnsustainedDipYear } from './model/math.ts';
 import { buildHtmlReport, buildJsonReport } from './model/report.ts';
 import { loadAppState, saveAppState } from './model/storage.ts';
 import { NetWorthChart } from './components/NetWorthChart.tsx';
@@ -39,13 +45,14 @@ export function DegreeLedgerView({
   savedOk: boolean;
   onChangeState: (next: AppState) => void;
 }) {
-  const [fxDraft, setFxDraft] = useState(state.exchangeRate.toFixed(2));
+  const [fxDraft, setFxDraft] = useState(formatExchangeRate(state.exchangeRate));
   const [fxFocused, setFxFocused] = useState(false);
+  const fxDirtyRef = useRef(false);
   const [confirmReset, setConfirmReset] = useState(false);
 
   useEffect(() => {
     if (!fxFocused) {
-      setFxDraft(String(state.exchangeRate));
+      setFxDraft(formatExchangeRate(state.exchangeRate));
     }
   }, [state.exchangeRate, fxFocused]);
 
@@ -56,23 +63,32 @@ export function DegreeLedgerView({
 
   const isReal = state.displayMode === 'real';
   const bestYr10Id = isReal ? comparison.bestYear10RealId : comparison.bestYear10NominalId;
-  const bestYr10Proj =
-    comparison.projections.find((p) => p.degree.id === bestYr10Id) ?? comparison.projections[0]!;
+  const bestYr10Idx = Math.max(
+    0,
+    comparison.projections.findIndex((p) => p.degree.id === bestYr10Id),
+  );
+  const bestYr10Proj = comparison.projections[bestYr10Idx]!;
+  const bestYr10Name = displayDegreeName(bestYr10Proj.degree, bestYr10Idx);
   const bestYr10Value = isReal ? bestYr10Proj.year10NetWorthReal : bestYr10Proj.year10NetWorthNominal;
   const bestYr10Adv = isReal ? bestYr10Proj.year10AdvantageReal : bestYr10Proj.year10AdvantageNominal;
 
-  const fastestBeProj =
-    comparison.projections.reduce<typeof bestYr10Proj | null>((best, curr) => {
-      const val = isReal ? curr.breakEvenRealPostGrad : curr.breakEvenNominalPostGrad;
-      if (val === null) return best;
-      if (best === null) return curr;
-      const bestVal = isReal ? best.breakEvenRealPostGrad : best.breakEvenNominalPostGrad;
-      return bestVal === null || val < bestVal ? curr : best;
-    }, null);
+  const fastestBeId = isReal
+    ? comparison.fastestBreakEvenRealPostGradId
+    : comparison.fastestBreakEvenNominalPostGradId;
+  const fastestBeIdx = fastestBeId
+    ? comparison.projections.findIndex((p) => p.degree.id === fastestBeId)
+    : -1;
+  const fastestBeProj = fastestBeIdx >= 0 ? comparison.projections[fastestBeIdx]! : null;
+  const anyUnsustainedAhead =
+    fastestBeProj === null &&
+    comparison.projections.some((p) => getUnsustainedDipYear(p, state.displayMode) !== null);
 
-  const lowestUnfundedProj =
-    comparison.projections.find((p) => p.degree.id === comparison.lowestUnfundedId) ??
-    comparison.projections[0]!;
+  const lowestUnfundedIdx = Math.max(
+    0,
+    comparison.projections.findIndex((p) => p.degree.id === comparison.lowestUnfundedId),
+  );
+  const lowestUnfundedProj = comparison.projections[lowestUnfundedIdx]!;
+  const lowestUnfundedName = displayDegreeName(lowestUnfundedProj.degree, lowestUnfundedIdx);
   const anyUnfunded = comparison.projections.some((p) => p.totalUnfundedCostNominal > 0.5);
   const doneCount = state.checklist.filter((item) => item.done).length;
 
@@ -223,16 +239,32 @@ export function DegreeLedgerView({
                 id="fx-rate-input"
                 className="fx-input"
                 type="number"
+                inputMode="decimal"
                 min={0.1}
                 max={10}
-                step={0.01}
+                step="any"
                 value={fxDraft}
                 onFocus={() => {
                   setFxFocused(true);
-                  setFxDraft(String(state.exchangeRate));
+                  fxDirtyRef.current = false;
+                  setFxDraft(formatExchangeRate(state.exchangeRate));
+                }}
+                onKeyDown={(event) => {
+                  if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+                  event.preventDefault();
+                  const base =
+                    fxDraft.trim() !== '' && Number.isFinite(Number(fxDraft))
+                      ? Number(fxDraft)
+                      : state.exchangeRate;
+                  const delta = event.key === 'ArrowUp' ? 0.01 : -0.01;
+                  const next = clampExchangeRate(Math.round((base + delta) * 10000) / 10000);
+                  fxDirtyRef.current = true;
+                  setFxDraft(formatExchangeRate(next));
+                  onChangeState({ ...state, exchangeRate: next });
                 }}
                 onChange={(event) => {
                   const text = event.target.value;
+                  fxDirtyRef.current = true;
                   setFxDraft(text);
                   if (text.trim() === '') return;
                   const val = Number(text);
@@ -242,13 +274,18 @@ export function DegreeLedgerView({
                 }}
                 onBlur={() => {
                   setFxFocused(false);
+                  if (!fxDirtyRef.current) {
+                    setFxDraft(formatExchangeRate(state.exchangeRate));
+                    return;
+                  }
+                  fxDirtyRef.current = false;
                   const val = Number(fxDraft);
                   if (fxDraft.trim() !== '' && Number.isFinite(val)) {
                     const clamped = clampExchangeRate(val);
                     onChangeState({ ...state, exchangeRate: clamped });
-                    setFxDraft(String(clamped));
+                    setFxDraft(formatExchangeRate(clamped));
                   } else {
-                    setFxDraft(String(state.exchangeRate));
+                    setFxDraft(formatExchangeRate(state.exchangeRate));
                   }
                 }}
               />
@@ -331,7 +368,7 @@ export function DegreeLedgerView({
               {formatMoney(bestYr10Value, state.currency, state.exchangeRate)}
             </span>
             <span className="kpi-meta">
-              <strong>{bestYr10Proj.degree.name}</strong> ({formatMoney(bestYr10Adv, state.currency, state.exchangeRate, { signed: true })} vs baseline)
+              <strong>{bestYr10Name}</strong> ({formatMoney(bestYr10Adv, state.currency, state.exchangeRate, { signed: true })} vs baseline)
             </span>
           </article>
 
@@ -344,10 +381,12 @@ export function DegreeLedgerView({
             </span>
             <span className="kpi-meta">
               {fastestBeProj
-                ? `${fastestBeProj.degree.name} (${formatYears(
+                ? `${displayDegreeName(fastestBeProj.degree, fastestBeIdx)} (${formatYears(
                     isReal ? fastestBeProj.breakEvenRealFromStart : fastestBeProj.breakEvenNominalFromStart,
-                  )} from start)`
-                : 'No option beats working within 30 yrs'}
+                  )} from start, sust. to Yr 30)`
+                : anyUnsustainedAhead
+                  ? 'No option sustains a lead through Yr 30'
+                  : 'No option beats working within 30 yrs'}
             </span>
           </article>
 
@@ -357,7 +396,7 @@ export function DegreeLedgerView({
               {formatMoney(lowestUnfundedProj.totalUnfundedCostNominal, state.currency, state.exchangeRate)}
             </span>
             <span className="kpi-meta">
-              <strong>{lowestUnfundedProj.degree.name}</strong>
+              <strong>{lowestUnfundedName}</strong>
               {anyUnfunded ? ' | Check red gaps below' : ' | All options funded'}
             </span>
           </article>

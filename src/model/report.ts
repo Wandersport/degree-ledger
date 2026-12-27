@@ -7,8 +7,8 @@ import {
   formatPercent,
   formatYears,
 } from './currency.ts';
-import { DISCLAIMER_TEXT } from './defaults.ts';
-import { computeNiceAxisTicks } from './math.ts';
+import { DISCLAIMER_TEXT, displayDegreeName } from './defaults.ts';
+import { computeNiceAxisTicks, getUnsustainedDipYear } from './math.ts';
 
 export const SERIES_COLORS = ['#194d3e', '#9a6b25', '#8b2635'] as const;
 
@@ -54,10 +54,12 @@ export function buildJsonReport(
       lowestUnfundedId: comparison.lowestUnfundedId,
       fastestBreakEvenRealId: comparison.fastestBreakEvenRealId,
       fastestBreakEvenRealPostGradId: comparison.fastestBreakEvenRealPostGradId,
+      fastestBreakEvenNominalId: comparison.fastestBreakEvenNominalId,
+      fastestBreakEvenNominalPostGradId: comparison.fastestBreakEvenNominalPostGradId,
     },
-    degrees: comparison.projections.map((proj) => ({
+    degrees: comparison.projections.map((proj, idx) => ({
       id: proj.degree.id,
-      name: proj.degree.name,
+      name: displayDegreeName(proj.degree, idx),
       trackNote: proj.degree.trackNote,
       inputs: {
         years: proj.degree.years,
@@ -217,7 +219,7 @@ function buildInlineSvgChart(state: AppState, projections: DegreeProjection[]): 
     `<span class="legend-item"><span class="swatch swatch-base"></span>No-degree baseline</span>`,
     ...projections.map(
       (p, i) =>
-        `<span class="legend-item"><span class="swatch" style="background:${SERIES_COLORS[i % SERIES_COLORS.length]}"></span>${escapeHtml(p.degree.name)}</span>`,
+        `<span class="legend-item"><span class="swatch" style="background:${SERIES_COLORS[i % SERIES_COLORS.length]}"></span>${escapeHtml(displayDegreeName(p.degree, i))}</span>`,
     ),
   ].join('');
 
@@ -247,12 +249,13 @@ export function buildHtmlReport(
   const dateLabel = escapeHtml(generatedAt.slice(0, 10));
 
   const comparisonRows = comparison.projections
-    .map((proj) => {
+    .map((proj, idx) => {
       const be = state.displayMode === 'real' ? proj.breakEvenRealPostGrad : proj.breakEvenNominalPostGrad;
+      const dipYear = getUnsustainedDipYear(proj, state.displayMode);
       const yr10 = state.displayMode === 'real' ? proj.year10NetWorthReal : proj.year10NetWorthNominal;
       const adv = state.displayMode === 'real' ? proj.year10AdvantageReal : proj.year10AdvantageNominal;
       return `<tr>
-        <td><strong>${escapeHtml(proj.degree.name)}</strong><br/><span class="muted">${escapeHtml(proj.degree.trackNote)} (${proj.degree.years} yrs)</span></td>
+        <td><strong>${escapeHtml(displayDegreeName(proj.degree, idx))}</strong><br/><span class="muted">${escapeHtml(proj.degree.trackNote)} (${proj.degree.years} yrs)</span></td>
         <td class="num">${money(proj.totalStudyCostNominal)}</td>
         <td class="num ${proj.totalUnfundedCostNominal > 0.5 ? 'neg' : ''}">${money(proj.totalUnfundedCostNominal)}</td>
         <td class="num">${money(proj.amortization.balanceAtGraduation)}</td>
@@ -260,7 +263,7 @@ export function buildHtmlReport(
         <td class="num">${money(proj.amortization.monthlyPayment)}</td>
         <td class="num">${money(proj.amortization.totalInterestAll)}</td>
         <td class="num">${money(proj.totalOpportunityCostReal)}</td>
-        <td class="num">${escapeHtml(formatYears(be))}</td>
+        <td class="num">${escapeHtml(formatYears(be))}${dipYear !== null ? `<br/><span class="muted">Dips Yr ${dipYear}</span>` : ''}</td>
         <td class="num">${money(yr10)}</td>
         <td class="num ${adv >= 0 ? 'pos' : 'neg'}">${money(adv, true)}</td>
       </tr>`;
@@ -269,8 +272,8 @@ export function buildHtmlReport(
 
   const inputRows = comparison.projections
     .map(
-      (proj) => `<tr>
-        <td><strong>${escapeHtml(proj.degree.name)}</strong></td>
+      (proj, idx) => `<tr>
+        <td><strong>${escapeHtml(displayDegreeName(proj.degree, idx))}</strong></td>
         <td class="num">${proj.degree.years}</td>
         <td class="num">${money(proj.degree.tuition)}</td>
         <td class="num">${money(proj.degree.housing)}</td>
@@ -287,7 +290,7 @@ export function buildHtmlReport(
     .join('\n');
 
   const yearlyHeaders = comparison.projections
-    .map((proj) => `<th class="num">${escapeHtml(proj.degree.name)}</th>`)
+    .map((proj, idx) => `<th class="num">${escapeHtml(displayDegreeName(proj.degree, idx))}</th>`)
     .join('');
 
   const yearlyRows = Array.from({ length: 11 }, (_, yr) => {
@@ -406,7 +409,7 @@ export function buildHtmlReport(
           <th class="num">Monthly Pmt</th>
           <th class="num">Total Interest</th>
           <th class="num">Opp. Cost (Real)</th>
-          <th class="num">Break-Even*</th>
+          <th class="num">Break-Even (Sust.)*</th>
           <th class="num">Yr 10 NW</th>
           <th class="num">vs Baseline</th>
         </tr>
@@ -414,7 +417,7 @@ export function buildHtmlReport(
       <tbody>${comparisonRows}</tbody>
     </table>
     </div>
-    <p class="muted">*Break-even reports years after graduation until cumulative net worth equals or exceeds working immediately at the alternative salary. Total Interest includes in-school compounding when enabled. Opp. Cost (Real) equals foregone net earnings plus net out-of-pocket study costs above baseline living, discounted by ${formatPercent(state.sensitivity.inflationRate, 2)} inflation. Nominal cash flows are discounted by ${formatPercent(state.sensitivity.inflationRate, 2)} inflation when Real basis is selected.</p>
+    <p class="muted">*Sustained break-even reports years after graduation until cumulative net worth equals or exceeds working immediately at the alternative salary and stays ahead through Year 30. Options showing 30+ yrs either never catch up or dip back below baseline before Year 30. Total Interest includes in-school compounding when enabled. Opp. Cost (Real) equals foregone net earnings plus net out-of-pocket study costs above baseline living, discounted by ${formatPercent(state.sensitivity.inflationRate, 2)} inflation. Nominal cash flows are discounted by ${formatPercent(state.sensitivity.inflationRate, 2)} inflation when Real basis is selected.</p>
 
     <h2>10-Year Cumulative Net Worth</h2>
     ${buildInlineSvgChart(state, comparison.projections)}

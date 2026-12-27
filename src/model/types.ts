@@ -144,4 +144,6 @@ export interface ComparisonResult {
   lowestUnfundedId: string;
   fastestBreakEvenRealId: string | null;
   fastestBreakEvenRealPostGradId: string | null;
+  fastestBreakEvenNominalId: string | null;
+  fastestBreakEvenNominalPostGradId: string | null;
 }

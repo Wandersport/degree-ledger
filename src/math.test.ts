@@ -6,6 +6,7 @@ import {
   computeNiceAxisTicks,
   computeStudyAndAmortization,
   compareDegrees,
+  getUnsustainedDipYear,
   sanitizeAssumptions,
   sanitizeDegree,
   sanitizeSensitivity,
@@ -581,4 +582,63 @@ test('computeNiceAxisTicks produces clean bounding ticks including zero for mixe
   const flat = computeNiceAxisTicks(0, 0, 4);
   assert.ok(flat.ticks.length >= 2);
   assert.ok(flat.ticks.includes(0));
+});
+
+test('sustained break-even stays null when ahead at Year 10 but dips before Year 30, and getUnsustainedDipYear pinpoints dip', () => {
+  const state = createDefaultState();
+  const sample = createSampleDegrees()[0]!;
+  const unsustained = {
+    ...sample,
+    grants: 35000,
+    loanBorrowing: 0,
+    startingSalary: 22500,
+  };
+  const proj = computeDegreeProjection(unsustained, state.assumptions, state.sensitivity);
+  assert.ok(proj.seriesFull[proj.degree.years]!.deltaVsBaselineReal > 0);
+  assert.ok(proj.year10AdvantageReal > 0);
+  assert.equal(proj.breakEvenRealFromStart, null);
+  assert.equal(proj.breakEvenRealPostGrad, null);
+  const dipYear = getUnsustainedDipYear(proj, 'real');
+  assert.ok(dipYear !== null && dipYear > 10 && dipYear <= 30);
+  assert.ok(proj.seriesFull[dipYear - 1]!.deltaVsBaselineReal >= 0);
+  assert.ok(proj.seriesFull[dipYear]!.deltaVsBaselineReal < 0);
+
+  const neverAhead = computeDegreeProjection(
+    makeDegree({
+      years: 4,
+      tuition: 25000,
+      loanBorrowing: 20000,
+      apr: 8,
+      startingSalary: 18000,
+    }),
+    baseAssumptions,
+    baseSensitivity,
+  );
+  assert.equal(getUnsustainedDipYear(neverAhead, 'real'), null);
+
+  const sustained = computeDegreeProjection(makeDegree(), baseAssumptions, baseSensitivity);
+  assert.notEqual(sustained.breakEvenRealFromStart, null);
+  assert.equal(getUnsustainedDipYear(sustained, 'real'), null);
+});
+
+test('compareDegrees tracks fastest nominal break-even IDs alongside real', () => {
+  const empty = compareDegrees([], baseAssumptions, baseSensitivity);
+  assert.equal(empty.fastestBreakEvenNominalId, null);
+  assert.equal(empty.fastestBreakEvenNominalPostGradId, null);
+
+  const state = createDefaultState();
+  const cmp = compareDegrees(createSampleDegrees(), state.assumptions, state.sensitivity);
+  assert.notEqual(cmp.fastestBreakEvenNominalId, null);
+  assert.notEqual(cmp.fastestBreakEvenNominalPostGradId, null);
+
+  const bestNomStart = cmp.projections.find((p) => p.degree.id === cmp.fastestBreakEvenNominalId)!;
+  const bestNomPost = cmp.projections.find((p) => p.degree.id === cmp.fastestBreakEvenNominalPostGradId)!;
+  for (const proj of cmp.projections) {
+    if (proj.breakEvenNominalFromStart !== null) {
+      assert.ok(bestNomStart.breakEvenNominalFromStart! <= proj.breakEvenNominalFromStart);
+    }
+    if (proj.breakEvenNominalPostGrad !== null) {
+      assert.ok(bestNomPost.breakEvenNominalPostGrad! <= proj.breakEvenNominalPostGrad);
+    }
+  }
 });

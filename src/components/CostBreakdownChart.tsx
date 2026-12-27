@@ -1,5 +1,6 @@
 import type { CurrencyCode, DegreeProjection } from '../model/types.ts';
 import { formatMoney } from '../model/currency.ts';
+import { displayDegreeName } from '../model/defaults.ts';
 
 interface CostBreakdownChartProps {
   projections: DegreeProjection[];
@@ -38,7 +39,8 @@ export function CostBreakdownChart({
       </div>
 
       <div className="cost-rows">
-        {projections.map((proj) => {
+        {projections.map((proj, idx) => {
+          const name = displayDegreeName(proj.degree, idx);
           const totalCost = proj.annualStudyCostYear1;
           const nonLoanCovered = Math.min(totalCost, proj.annualNonLoanFundingYear1);
           const remainingAfterAid = Math.max(0, totalCost - nonLoanCovered);
@@ -53,12 +55,12 @@ export function CostBreakdownChart({
 
           const svgTitleId = `cost-svg-title-${proj.degree.id}`;
           const svgDescId = `cost-svg-desc-${proj.degree.id}`;
-          const descText = `${proj.degree.name}: Year 1 cost ${formatMoney(totalCost, currency, exchangeRate)}, non-loan aid and work ${formatMoney(proj.annualNonLoanFundingYear1, currency, exchangeRate)}, loan ${formatMoney(proj.degree.loanBorrowing, currency, exchangeRate)}, Year 1 unfunded gap ${formatMoney(unfunded, currency, exchangeRate)}, total unfunded across ${proj.degree.years} years ${formatMoney(proj.totalUnfundedCostNominal, currency, exchangeRate)}.`;
+          const descText = `${name}: Year 1 cost ${formatMoney(totalCost, currency, exchangeRate)}, non-loan aid and work ${formatMoney(proj.annualNonLoanFundingYear1, currency, exchangeRate)}, loan ${formatMoney(proj.degree.loanBorrowing, currency, exchangeRate)}, Year 1 unfunded gap ${formatMoney(unfunded, currency, exchangeRate)}, total unfunded across ${proj.degree.years} years ${formatMoney(proj.totalUnfundedCostNominal, currency, exchangeRate)}.`;
 
           return (
             <div className="cost-row" key={proj.degree.id}>
               <div className="cost-row-top">
-                <span className="cost-row-name">{proj.degree.name}</span>
+                <span className="cost-row-name">{name}</span>
                 <span className="cost-row-total">
                   {formatMoney(totalCost, currency, exchangeRate)}/yr
                 </span>
@@ -71,7 +73,7 @@ export function CostBreakdownChart({
                 role="img"
                 aria-labelledby={`${svgTitleId} ${svgDescId}`}
               >
-                <title id={svgTitleId}>{`${proj.degree.name} funding breakdown`}</title>
+                <title id={svgTitleId}>{`${name} funding breakdown`}</title>
                 <desc id={svgDescId}>{descText}</desc>
                 <rect x={0} y={2} width={barWidth} height={24} rx={5} fill="#efe9dc" />
                 {wNonLoan > 0 && (

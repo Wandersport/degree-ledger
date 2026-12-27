@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { CurrencyCode, DegreeProjection, DisplayMode } from '../model/types.ts';
 import { displayToEur, eurToDisplay, formatMoney, formatYears } from '../model/currency.ts';
+import { displayDegreeName } from '../model/defaults.ts';
 import { computeNiceAxisTicks } from '../model/math.ts';
 import { SERIES_COLORS } from '../model/report.ts';
 
@@ -64,10 +65,10 @@ export function NetWorthChart({
 
   const titleText = `10-year cumulative net worth (${isReal ? 'real today money' : 'nominal'})`;
   const descText = projections
-    .map((proj) => {
+    .map((proj, idx) => {
       const yr10 = isReal ? proj.year10NetWorthReal : proj.year10NetWorthNominal;
       const be = isReal ? proj.breakEvenRealPostGrad : proj.breakEvenNominalPostGrad;
-      return `${proj.degree.name}: Year 10 ${formatMoney(yr10, currency, exchangeRate)}, break-even ${formatYears(be)} post-graduation`;
+      return `${displayDegreeName(proj.degree, idx)}: Year 10 ${formatMoney(yr10, currency, exchangeRate)}, break-even ${formatYears(be)} post-graduation`;
     })
     .join('; ');
 
@@ -253,7 +254,7 @@ export function NetWorthChart({
               style={{ background: SERIES_COLORS[idx % SERIES_COLORS.length] }}
               aria-hidden="true"
             />
-            {proj.degree.name}
+            {displayDegreeName(proj.degree, idx)}
           </span>
         ))}
         <span className="legend-item">
@@ -305,7 +306,7 @@ export function NetWorthChart({
                   style={{ background: SERIES_COLORS[idx % SERIES_COLORS.length] }}
                   aria-hidden="true"
                 />
-                <strong>{proj.degree.name}:</strong>{' '}
+                <strong>{displayDegreeName(proj.degree, idx)}:</strong>{' '}
                 {formatMoney(val, currency, exchangeRate)}{' '}
                 <span className={delta >= 0 ? 'pos-text' : 'neg-text'}>
                   ({formatMoney(delta, currency, exchangeRate, { signed: true })})

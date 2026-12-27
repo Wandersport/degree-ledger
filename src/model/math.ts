@@ -4,6 +4,7 @@ import type {
   ComparisonResult,
   DegreeOption,
   DegreeProjection,
+  DisplayMode,
   GlobalAssumptions,
   SensitivityControls,
   YearSnapshot,
@@ -215,6 +216,34 @@ function findBreakEven(
   }
 
   return { fromStart: null, postGrad: null };
+}
+
+/**
+ * Identifies the first post-graduation year a projection falls below the baseline
+ * when break-even is null despite being ahead at graduation or Year 10.
+ */
+export function getUnsustainedDipYear(
+  projection: DegreeProjection,
+  displayMode: DisplayMode,
+): number | null {
+  const be =
+    displayMode === 'real'
+      ? projection.breakEvenRealFromStart
+      : projection.breakEvenNominalFromStart;
+  if (be !== null) return null;
+  const key =
+    displayMode === 'real' ? 'deltaVsBaselineReal' : 'deltaVsBaselineNominal';
+  const studyYears = projection.degree.years;
+  const atGrad = projection.seriesFull[studyYears];
+  const yr10 = projection.series10[DISPLAY_HORIZON_YEARS];
+  const wasAhead =
+    (atGrad !== undefined && atGrad[key] >= -ZERO_EPS) ||
+    (yr10 !== undefined && yr10[key] >= -ZERO_EPS);
+  if (!wasAhead) return null;
+  const dipRow = projection.seriesFull
+    .slice(studyYears + 1)
+    .find((row) => row[key] < -ZERO_EPS);
+  return dipRow ? dipRow.year : null;
 }
 
 export function computeDegreeProjection(
@@ -429,6 +458,8 @@ export function compareDegrees(
       lowestUnfundedId: '',
       fastestBreakEvenRealId: null,
       fastestBreakEvenRealPostGradId: null,
+      fastestBreakEvenNominalId: null,
+      fastestBreakEvenNominalPostGradId: null,
     };
   }
 
@@ -437,6 +468,8 @@ export function compareDegrees(
   let lowestUnfunded = projections[0]!;
   let fastestBreakEven: DegreeProjection | null = null;
   let fastestBreakEvenPostGrad: DegreeProjection | null = null;
+  let fastestBreakEvenNominal: DegreeProjection | null = null;
+  let fastestBreakEvenNominalPostGrad: DegreeProjection | null = null;
 
   for (const proj of projections) {
     if (proj.year10NetWorthReal > bestReal.year10NetWorthReal) bestReal = proj;
@@ -460,6 +493,22 @@ export function compareDegrees(
         fastestBreakEvenPostGrad = proj;
       }
     }
+    if (proj.breakEvenNominalFromStart !== null) {
+      if (
+        fastestBreakEvenNominal === null ||
+        proj.breakEvenNominalFromStart < (fastestBreakEvenNominal.breakEvenNominalFromStart ?? Infinity)
+      ) {
+        fastestBreakEvenNominal = proj;
+      }
+    }
+    if (proj.breakEvenNominalPostGrad !== null) {
+      if (
+        fastestBreakEvenNominalPostGrad === null ||
+        proj.breakEvenNominalPostGrad < (fastestBreakEvenNominalPostGrad.breakEvenNominalPostGrad ?? Infinity)
+      ) {
+        fastestBreakEvenNominalPostGrad = proj;
+      }
+    }
   }
 
   return {
@@ -469,6 +518,10 @@ export function compareDegrees(
     lowestUnfundedId: lowestUnfunded.degree.id,
     fastestBreakEvenRealId: fastestBreakEven ? fastestBreakEven.degree.id : null,
     fastestBreakEvenRealPostGradId: fastestBreakEvenPostGrad ? fastestBreakEvenPostGrad.degree.id : null,
+    fastestBreakEvenNominalId: fastestBreakEvenNominal ? fastestBreakEvenNominal.degree.id : null,
+    fastestBreakEvenNominalPostGradId: fastestBreakEvenNominalPostGrad
+      ? fastestBreakEvenNominalPostGrad.degree.id
+      : null,
   };
 }
 

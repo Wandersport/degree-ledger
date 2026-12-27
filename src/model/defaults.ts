@@ -4,6 +4,10 @@ import { DEFAULT_EXCHANGE_RATE } from './currency.ts';
 export const DISCLAIMER_TEXT =
   'Illustrative editable sample for educational planning only. Not financial, tax, legal, or admissions advice. Verify official tuition, grant eligibility, and loan terms directly with each institution and lender.';
 
+export function displayDegreeName(degree: Pick<DegreeOption, 'name'>, index: number): string {
+  return degree.name.trim() || `Option ${index + 1}`;
+}
+
 export function createSampleDegrees(): DegreeOption[] {
   return [
     {
