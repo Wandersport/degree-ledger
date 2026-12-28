@@ -6,6 +6,7 @@ import {
   formatMoney,
   formatPercent,
   formatYears,
+  roundHalfAway,
 } from './currency.ts';
 import { DISCLAIMER_TEXT, displayDegreeName } from './defaults.ts';
 import { computeNiceAxisTicks, getUnsustainedDipYear } from './math.ts';
@@ -26,7 +27,8 @@ export function buildJsonReport(
   comparison: ComparisonResult,
   generatedAt = new Date().toISOString(),
 ): string {
-  const convert = (eur: number) => Math.round(eurToDisplay(eur, state.currency, state.exchangeRate) * 100) / 100;
+  const convert = (eur: number) =>
+    roundHalfAway(eurToDisplay(eur, state.currency, state.exchangeRate), 2);
   const payload = {
     schemaVersion: '1.0.0',
     app: 'DegreeLedger',
@@ -91,11 +93,11 @@ export function buildJsonReport(
         totalPaid: convert(proj.amortization.totalPaid),
         payoffMonths: proj.amortization.payoffMonths,
         debtToSalaryRatio:
-          proj.debtToSalaryRatio === null ? null : Math.round(proj.debtToSalaryRatio * 100) / 100,
+          proj.debtToSalaryRatio === null ? null : roundHalfAway(proj.debtToSalaryRatio, 2),
         monthlyPaymentToGrossPct:
           proj.monthlyPaymentToGrossPct === null
             ? null
-            : Math.round(proj.monthlyPaymentToGrossPct * 10) / 10,
+            : roundHalfAway(proj.monthlyPaymentToGrossPct, 1),
         year10NetWorthReal: convert(proj.year10NetWorthReal),
         year10NetWorthNominal: convert(proj.year10NetWorthNominal),
         year10BaselineReal: convert(proj.year10BaselineReal),
@@ -244,6 +246,38 @@ export function buildHtmlReport(
   const modeLabel = state.displayMode === 'real' ? 'Real (today purchasing power)' : 'Nominal currency';
   const money = (eur: number, signed = false) =>
     escapeHtml(formatMoney(eur, state.currency, state.exchangeRate, { signed }));
+  const moneyCents = (eur: number, signed = false) =>
+    escapeHtml(formatMoney(eur, state.currency, state.exchangeRate, { signed, decimals: 2 }));
+  const hasFractionalCents = (eurValues: number[]) =>
+    eurValues.some((eur) => {
+      const rounded = roundHalfAway(eurToDisplay(eur, state.currency, state.exchangeRate), 2);
+      return Math.abs(rounded - Math.round(rounded)) >= 1e-9;
+    });
+  const assumptionDecimals = hasFractionalCents([
+    state.assumptions.alternativeSalary,
+    state.assumptions.baselineLivingCost,
+  ])
+    ? 2
+    : 0;
+  const inputDecimals = hasFractionalCents(
+    comparison.projections.flatMap((proj) => [
+      proj.degree.tuition,
+      proj.degree.housing,
+      proj.degree.living,
+      proj.degree.grants,
+      proj.degree.scholarships,
+      proj.degree.partTimeWork,
+      proj.degree.loanBorrowing,
+      proj.degree.startingSalary,
+      proj.effectiveStartingSalary,
+    ]),
+  )
+    ? 2
+    : 0;
+  const moneyAssumption = (eur: number) =>
+    escapeHtml(formatMoney(eur, state.currency, state.exchangeRate, { decimals: assumptionDecimals }));
+  const moneyInput = (eur: number) =>
+    escapeHtml(formatMoney(eur, state.currency, state.exchangeRate, { decimals: inputDecimals }));
 
   const doneCount = state.checklist.filter((item) => item.done).length;
   const dateLabel = escapeHtml(generatedAt.slice(0, 10));
@@ -275,18 +309,38 @@ export function buildHtmlReport(
       (proj, idx) => `<tr>
         <td><strong>${escapeHtml(displayDegreeName(proj.degree, idx))}</strong></td>
         <td class="num">${proj.degree.years}</td>
-        <td class="num">${money(proj.degree.tuition)}</td>
-        <td class="num">${money(proj.degree.housing)}</td>
-        <td class="num">${money(proj.degree.living)}</td>
-        <td class="num">${money(proj.degree.grants)}</td>
-        <td class="num">${money(proj.degree.scholarships)}</td>
-        <td class="num">${money(proj.degree.partTimeWork)}</td>
-        <td class="num">${money(proj.degree.loanBorrowing)}</td>
+        <td class="num">${moneyInput(proj.degree.tuition)}</td>
+        <td class="num">${moneyInput(proj.degree.housing)}</td>
+        <td class="num">${moneyInput(proj.degree.living)}</td>
+        <td class="num">${moneyInput(proj.degree.grants)}</td>
+        <td class="num">${moneyInput(proj.degree.scholarships)}</td>
+        <td class="num">${moneyInput(proj.degree.partTimeWork)}</td>
+        <td class="num">${moneyInput(proj.degree.loanBorrowing)}</td>
         <td class="num">${formatPercent(proj.degree.apr, 2)}</td>
         <td class="num">${proj.degree.repaymentYears} yr</td>
-        <td class="num">${money(proj.degree.startingSalary)}</td>
+        <td class="num">${moneyInput(proj.degree.startingSalary)}${state.sensitivity.salaryDeltaPct !== 0 ? `<br/><span class="muted">Eff. ${moneyInput(proj.effectiveStartingSalary)}</span>` : ''}</td>
       </tr>`,
     )
+    .join('\n');
+
+  const loanReconciliationRows = comparison.projections
+    .map((proj, idx) => {
+      const amort = proj.amortization;
+      const termLabel =
+        amort.payoffMonths > 0
+          ? `${amort.payoffMonths} mo | ${formatPercent(proj.effectiveApr, 2)} APR`
+          : `No debt | ${formatPercent(proj.effectiveApr, 2)} APR`;
+      return `<tr>
+        <td><strong>${escapeHtml(displayDegreeName(proj.degree, idx))}</strong><br/><span class="muted">${termLabel}</span></td>
+        <td class="num">${moneyCents(amort.principalDisbursed)}</td>
+        <td class="num">${moneyCents(amort.inSchoolInterestAccrued)}</td>
+        <td class="num">${moneyCents(amort.balanceAtGraduation)}</td>
+        <td class="num">${moneyCents(amort.monthlyPayment)}</td>
+        <td class="num">${moneyCents(amort.totalRepaymentInterest)}</td>
+        <td class="num">${moneyCents(amort.totalInterestAll)}</td>
+        <td class="num">${moneyCents(amort.totalPaid)}</td>
+      </tr>`;
+    })
     .join('\n');
 
   const yearlyHeaders = comparison.projections
@@ -389,8 +443,8 @@ export function buildHtmlReport(
     <div class="notice"><strong>Disclaimer:</strong> ${escapeHtml(DISCLAIMER_TEXT)}</div>
 
     <div class="grid">
-      <div class="pill">Alternative Salary<span><strong>${money(state.assumptions.alternativeSalary)}/yr</strong></span></div>
-      <div class="pill">Baseline Living Cost<span><strong>${money(state.assumptions.baselineLivingCost)}/yr</strong></span></div>
+      <div class="pill">Alternative Salary<span><strong>${moneyAssumption(state.assumptions.alternativeSalary)}/yr</strong></span></div>
+      <div class="pill">Baseline Living Cost<span><strong>${moneyAssumption(state.assumptions.baselineLivingCost)}/yr</strong></span></div>
       <div class="pill">Tax &amp; Wage Growth<span><strong>${formatPercent(state.assumptions.effectiveTaxRate, 0)} tax / ${formatPercent(state.assumptions.annualSalaryGrowth, 1)} growth</strong></span></div>
       <div class="pill">Sensitivity Shocks<span><strong>${state.sensitivity.aprDelta >= 0 ? '+' : ''}${state.sensitivity.aprDelta.toFixed(2)} pp APR / ${state.sensitivity.salaryDeltaPct >= 0 ? '+' : ''}${state.sensitivity.salaryDeltaPct}% salary / ${formatPercent(state.sensitivity.inflationRate, 2)} infl.</strong></span></div>
       <div class="pill">In-School Interest<span><strong>${state.assumptions.inSchoolInterest ? 'Accrues during study' : 'Subsidized (0% in school)'}</strong></span></div>
@@ -417,7 +471,7 @@ export function buildHtmlReport(
       <tbody>${comparisonRows}</tbody>
     </table>
     </div>
-    <p class="muted">*Sustained break-even reports years after graduation until cumulative net worth equals or exceeds working immediately at the alternative salary and stays ahead through Year 30. Options showing 30+ yrs either never catch up or dip back below baseline before Year 30. Total Interest includes in-school compounding when enabled. Opp. Cost (Real) equals foregone net earnings plus net out-of-pocket study costs above baseline living, discounted by ${formatPercent(state.sensitivity.inflationRate, 2)} inflation. Nominal cash flows are discounted by ${formatPercent(state.sensitivity.inflationRate, 2)} inflation when Real basis is selected.</p>
+    <p class="muted">*Sustained break-even reports years after graduation until cumulative net worth equals or exceeds working immediately at the alternative salary and stays ahead through Year 30. Options showing 30+ yrs either never catch up or dip back below baseline before Year 30. Total Interest includes in-school compounding when enabled. Opp. Cost (Real) equals foregone net earnings plus net out-of-pocket study costs above baseline living, discounted by ${formatPercent(state.sensitivity.inflationRate, 2)} inflation. Nominal cash flows are discounted by ${formatPercent(state.sensitivity.inflationRate, 2)} inflation when Real basis is selected. Outcome Summary currency columns are rounded half away from zero to whole units; exact cents appear in Annual Inputs (when fractional) and Loan Amortization &amp; Interest Reconciliation below.</p>
 
     <h2>10-Year Cumulative Net Worth</h2>
     ${buildInlineSvgChart(state, comparison.projections)}
@@ -444,6 +498,26 @@ export function buildHtmlReport(
       <tbody>${inputRows}</tbody>
     </table>
     </div>
+
+    <h2>Loan Amortization &amp; Interest Reconciliation (Nominal)</h2>
+    <div class="table-wrap" tabindex="0" role="region" aria-label="Loan amortization and interest reconciliation table">
+    <table>
+      <thead>
+        <tr>
+          <th>Program</th>
+          <th class="num">Principal Disbursed</th>
+          <th class="num">In-School Interest</th>
+          <th class="num">Balance at Grad (Cap.)</th>
+          <th class="num">Monthly Pmt</th>
+          <th class="num">Repayment Interest</th>
+          <th class="num">Total Interest</th>
+          <th class="num">Total Repaid</th>
+        </tr>
+      </thead>
+      <tbody>${loanReconciliationRows}</tbody>
+    </table>
+    </div>
+    <p class="muted">Contract loan values stay in nominal currency even when Real basis is selected. Principal Disbursed + In-School Interest = Balance at Grad (capitalized). In-School Interest + Repayment Interest = Total Interest. Balance at Grad + Repayment Interest = Total Repaid (equivalently Principal Disbursed + Total Interest = Total Repaid). Values are rounded independently from unrounded monthly figures, so displayed cent sums may differ by 0.01. Full monthly amortization schedules remain interactive inside the app.</p>
 
     <h2>Year-by-Year Net Worth Table (${escapeHtml(modeLabel)})</h2>
     <div class="table-wrap" tabindex="0" role="region" aria-label="Year-by-year net worth table">

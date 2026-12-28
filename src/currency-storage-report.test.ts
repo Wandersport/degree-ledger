@@ -13,6 +13,7 @@ import {
   formatMoney,
   formatPercent,
   formatYears,
+  roundHalfAway,
 } from './model/currency.ts';
 import { createDefaultState } from './model/defaults.ts';
 import { compareDegrees } from './model/math.ts';
@@ -246,7 +247,7 @@ test('buildHtmlReport wraps tables in accessible scroll containers and preserves
 
   assert.ok(html.includes('1 EUR = 1.073 USD'));
   assert.ok(html.includes('Tax &amp; Wage Growth'));
-  assert.equal((html.match(/class="table-wrap" tabindex="0" role="region"/g) ?? []).length, 4);
+  assert.equal((html.match(/class="table-wrap" tabindex="0" role="region"/g) ?? []).length, 5);
   assert.ok(html.includes('class="num neg"'));
   assert.ok(html.includes('>$50k</text>') || html.includes('>$100k</text>'));
   assert.equal(html.includes('$53.6k'), false);
@@ -295,4 +296,125 @@ test('buildJsonReport includes nominal fastest break-even IDs and applies blank 
   assert.ok(html.includes('Option 1'));
   assert.ok(html.includes('Break-Even (Sust.)*'));
   assert.ok(html.includes('Sustained break-even'));
+});
+
+test('roundHalfAway and formatMoney handle IEEE-754 FX round-trip halfway values and negative ties', () => {
+  assert.equal(roundHalfAway(22501.499999999996, 0), 22502);
+  assert.equal(roundHalfAway(22501.499999999996, 2), 22501.5);
+  assert.equal(roundHalfAway(9661.499999999998, 0), 9662);
+  assert.equal(roundHalfAway(52601.49999999999, 0), 52602);
+  assert.equal(roundHalfAway(46160.49999999999, 0), 46161);
+  assert.equal(roundHalfAway(100.005, 2), 100.01);
+  assert.equal(roundHalfAway(-100.005, 2), -100.01);
+  assert.equal(roundHalfAway(22501.4999, 0), 22501);
+  assert.equal(roundHalfAway(0.4999, 0), 0);
+  assert.equal(roundHalfAway(-0.4999, 0), 0);
+  assert.equal(Object.is(roundHalfAway(-0.001, 2), -0), false);
+  assert.equal(roundHalfAway(-0.001, 2), 0);
+
+  assert.equal(formatMoney(22501.499999999996, 'USD', 1), '$22,502');
+  assert.equal(formatMoney(-22501.499999999996, 'USD', 1, { signed: true }), '-$22,502');
+  assert.equal(formatMoney(2683.7499999999995, 'USD', 1, { decimals: 2 }), '$2,683.75');
+  assert.equal(formatMoney(100.005, 'USD', 1, { decimals: 2 }), '$100.01');
+  assert.equal(formatMoney(-100.005, 'USD', 1, { decimals: 2 }), '-$100.01');
+  assert.equal(formatMoney(45499.99999999999, 'USD', 1, { compact: true }), '$45.5k');
+  assert.equal(formatEditableMoney(22501.494999999995, 'EUR', 1), '22501.50');
+  assert.equal(formatEditableMoney(40792.99999999999, 'EUR', 1), '40793');
+});
+
+test('buildHtmlReport preserves fractional input cents, fixes half-up Debt at Grad, and adds concise loan reconciliation', () => {
+  const rate = 1.0735;
+  const subState = createDefaultState();
+  subState.currency = 'USD';
+  subState.exchangeRate = rate;
+  subState.assumptions.inSchoolInterest = false;
+  subState.sensitivity = { aprDelta: -2, salaryDeltaPct: -5, inflationRate: 3.25 };
+  subState.degrees[0]!.tuition = displayToEur(3333.33, 'USD', rate);
+  subState.degrees[0]!.loanBorrowing = displayToEur(7500.5, 'USD', rate);
+  subState.degrees[0]!.apr = 4.37;
+
+  const subCmp = compareDegrees(subState.degrees, subState.assumptions, subState.sensitivity);
+  const subJson = JSON.parse(buildJsonReport(subState, subCmp, '2026-12-27T23:54:23.000Z'));
+  const subHtml = buildHtmlReport(subState, subCmp, '2026-12-27T23:54:23.000Z');
+
+  assert.equal(subJson.degrees[0].metrics.principalDisbursed, 22501.5);
+  assert.equal(subJson.degrees[0].metrics.balanceAtGraduation, 22501.5);
+  assert.equal(subJson.degrees[0].inputs.housingPerYear, 7729.2);
+  assert.equal(subJson.degrees[1].inputs.housingPerYear, 9661.5);
+  assert.equal(subJson.degrees[1].inputs.startingSalary, 52601.5);
+  assert.equal(subJson.degrees[2].inputs.startingSalary, 46160.5);
+
+  // Outcome Summary rounds 22501.5 half-up to $22,502 instead of $22,501.
+  assert.ok(subHtml.includes('<td class="num">$22,502</td>'));
+  assert.equal(subHtml.includes('<td class="num">$22,501</td>'), false);
+
+  // Annual Inputs keeps exact cents when fractional and displays shocked effective salary.
+  assert.ok(subHtml.includes('<td class="num">$3,333.33</td>'));
+  assert.ok(subHtml.includes('<td class="num">$7,500.50</td>'));
+  assert.ok(subHtml.includes('<td class="num">$9,661.50</td>'));
+  assert.ok(subHtml.includes('Eff. $38,753.35'));
+
+  // Loan reconciliation table has exact cents and only one summary row per degree (no full monthly dump).
+  assert.ok(subHtml.includes('Loan Amortization &amp; Interest Reconciliation (Nominal)'));
+  assert.ok(subHtml.includes('<td class="num">$22,501.50</td>'));
+  assert.ok(subHtml.includes('<td class="num">$25,295.26</td>'));
+  const subReconTable = subHtml.split('Loan Amortization &amp; Interest Reconciliation (Nominal)')[1]!.split('</table>')[0]!;
+  assert.equal((subReconTable.match(/<tr>/g) ?? []).length, 4); // 1 header + 3 degrees
+  assert.equal(subHtml.includes('\u2014'), false);
+  assert.equal(subHtml.includes('\u2013'), false);
+  assert.equal(/--/.test(subHtml.replace(/<!--[\s\S]*?-->/g, '')), false);
+
+  // With in-school interest ON and +1.25 pp shock, capitalized balance and interest split reconcile offline.
+  const onState = createDefaultState();
+  onState.currency = 'USD';
+  onState.exchangeRate = rate;
+  onState.assumptions.inSchoolInterest = true;
+  onState.sensitivity = { aprDelta: 1.25, salaryDeltaPct: -5, inflationRate: 3.25 };
+  onState.degrees[0]!.tuition = displayToEur(3333.33, 'USD', rate);
+  onState.degrees[0]!.loanBorrowing = displayToEur(7500.5, 'USD', rate);
+  onState.degrees[0]!.apr = 4.37;
+
+  const onCmp = compareDegrees(onState.degrees, onState.assumptions, onState.sensitivity);
+  const onHtml = buildHtmlReport(onState, onCmp, '2026-12-27T23:54:23.000Z');
+  assert.ok(onHtml.includes('<td class="num">$2,696.57</td>'));
+  assert.ok(onHtml.includes('<td class="num">$25,198.07</td>'));
+  assert.ok(onHtml.includes('<td class="num">$7,797.85</td>'));
+  assert.ok(onHtml.includes('<td class="num">$10,494.41</td>'));
+  assert.ok(onHtml.includes('<td class="num">$32,995.91</td>'));
+  assert.ok(onHtml.includes('<td class="num">$302.13</td>'));
+  assert.ok(onHtml.includes('<td class="num">$627.44</td>'));
+});
+
+test('buildHtmlReport keeps integer EUR inputs clean and handles zero-debt loan reconciliation', () => {
+  const state = createDefaultState();
+  state.degrees = [{ ...state.degrees[0]!, loanBorrowing: 0 }];
+  state.assumptions.alternativeSalary = 24000.5;
+  const cmp = compareDegrees(state.degrees, state.assumptions, state.sensitivity);
+  const html = buildHtmlReport(state, cmp, '2026-12-27T12:00:00.000Z');
+
+  assert.ok(html.includes('€24,000.50/yr'));
+  assert.ok(html.includes('<td class="num">\u20AC2,400</td>'));
+  assert.equal(html.includes('\u20AC2,400.00'), false);
+  assert.ok(html.includes('No debt | 3.80% APR'));
+  assert.ok(html.includes('<td class="num">\u20AC0.00</td>'));
+});
+
+test('buildJsonReport rounds cent edge cases half away from zero without negative zero', () => {
+  const state = createDefaultState();
+  state.currency = 'EUR';
+  state.degrees = [
+    {
+      ...state.degrees[0]!,
+      tuition: 100.005,
+      loanBorrowing: 0,
+      grants: 0,
+      scholarships: 0,
+      partTimeWork: 0,
+    },
+  ];
+  const cmp = compareDegrees(state.degrees, state.assumptions, state.sensitivity);
+  const parsed = JSON.parse(buildJsonReport(state, cmp, '2026-12-27T12:00:00.000Z'));
+  assert.equal(parsed.degrees[0].inputs.tuitionPerYear, 100.01);
+  assert.equal(parsed.degrees[0].metrics.principalDisbursed, 0);
+  assert.equal(parsed.degrees[0].metrics.totalPaid, 0);
 });

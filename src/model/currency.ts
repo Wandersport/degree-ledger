@@ -33,6 +33,20 @@ export function currencySymbol(currency: CurrencyCode): string {
   return currency === 'USD' ? '$' : '\u20AC';
 }
 
+export function roundHalfAway(value: number, decimals = 0): number {
+  if (!Number.isFinite(value) || value === 0) return 0;
+  const factor = 10 ** decimals;
+  const scaled = Math.abs(value) * factor;
+  if (!Number.isFinite(scaled) || scaled >= 1e15) {
+    return value === 0 ? 0 : value;
+  }
+  // Relative epsilon prevents IEEE-754 drift (e.g., FX round-trips) from rounding .5 down.
+  const eps = Math.max(1e-12, scaled * 1e-12);
+  const rounded = Math.floor(scaled + 0.5 + eps) / factor;
+  if (rounded === 0) return 0;
+  return value < 0 ? -rounded : rounded;
+}
+
 export function formatEditableMoney(
   amountEur: number,
   currency: CurrencyCode,
@@ -40,12 +54,12 @@ export function formatEditableMoney(
 ): string {
   const value = eurToDisplay(amountEur, currency, usdPerEur);
   if (!Number.isFinite(value)) return '0';
-  const roundedCents = Math.round((value + (value >= 0 ? 1e-12 : -1e-12)) * 100) / 100;
-  const normalized = Object.is(roundedCents, -0) || Math.abs(roundedCents) < 1e-9 ? 0 : roundedCents;
-  if (Math.abs(normalized - Math.round(normalized)) < 1e-9) {
-    return String(Math.round(normalized));
+  const roundedCents = roundHalfAway(value, 2);
+  if (roundedCents === 0) return '0';
+  if (Math.abs(roundedCents - Math.round(roundedCents)) < 1e-9) {
+    return String(Math.round(roundedCents));
   }
-  return normalized.toFixed(2);
+  return roundedCents.toFixed(2);
 }
 
 export function formatMoney(
@@ -61,22 +75,26 @@ export function formatMoney(
 
   if (options?.compact) {
     if (abs >= 1_000_000) {
-      const sign = value < 0 ? '-' : options?.signed && value > 0 ? '+' : '';
-      return `${sign}${symbol}${(abs / 1_000_000).toFixed(1)}M`;
+      const scaled = roundHalfAway(abs / 1_000_000, 1);
+      const sign = scaled === 0 ? '' : value < 0 ? '-' : options?.signed && value > 0 ? '+' : '';
+      return `${sign}${symbol}${scaled.toFixed(1)}M`;
     }
     if (abs >= 1_000) {
       const k = abs / 1_000;
-      const fixed = k >= 100 ? k.toFixed(0) : k.toFixed(1).replace(/\.0$/, '');
-      const sign = value < 0 ? '-' : options?.signed && value > 0 ? '+' : '';
+      const kDecimals = k >= 100 ? 0 : 1;
+      const roundedK = roundHalfAway(k, kDecimals);
+      const fixed = kDecimals === 0 ? roundedK.toFixed(0) : roundedK.toFixed(1).replace(/\.0$/, '');
+      const sign = roundedK === 0 ? '' : value < 0 ? '-' : options?.signed && value > 0 ? '+' : '';
       return `${sign}${symbol}${fixed}k`;
     }
   }
 
+  const roundedAbs = roundHalfAway(abs, decimals);
   const formatted = new Intl.NumberFormat('en-US', {
     minimumFractionDigits: decimals,
     maximumFractionDigits: decimals,
-  }).format(abs);
-  const isZero = Number(formatted.replace(/,/g, '')) === 0;
+  }).format(roundedAbs);
+  const isZero = roundedAbs === 0;
   const sign = isZero ? '' : value < 0 ? '-' : options?.signed && value > 0 ? '+' : '';
   return `${sign}${symbol}${formatted}`;
 }
